@@ -21,6 +21,9 @@ OUT="${WATCHDOG_OUT:-${HOME}/Library/Logs/openclaw/watchdog.log}"
 STALE_AFTER=180       # detik tanpa tulisan log -> macet
 SLEEP_GAP=300         # jeda antar-jalan di atas ini = habis tidur
 MIN_BETWEEN=600       # jeda minimum antar restart
+DEAD_WINDOW=400       # baris terminal-disconnect lebih baru dari ini = kanal masih mati
+HOUR=3600
+MAX_PER_HOUR=3        # batas restart per jam
 
 mkdir -p "$STATE_DIR" "$(dirname "$OUT")"
 now=$(date +%s)
@@ -46,16 +49,49 @@ if [ -z "$newest" ]; then
 fi
 mtime=$(stat -f %m "$newest" 2>/dev/null || echo 0)
 age=$((now - mtime))
-[ "$age" -le "$STALE_AFTER" ] && exit 0
+
+reason=""
+if [ "$age" -gt "$STALE_AFTER" ]; then
+  # 1) gateway macet: log tidak bergerak
+  reason="log gateway tidak bergerak ${age}s (${newest})"
+else
+  # 2) gateway hidup tapi kanal WhatsApp mati: health-monitor menulis
+  #    "skipping restart, terminal-disconnect" tiap 5 menit dan tidak pernah memulihkan
+  #    (terjadi 3 Des 2026 setelah Mac tidur karena layar ditutup, lalu reconnect time out)
+  # peristiwa terakhir harus terminal-disconnect; "WhatsApp Web connected." sesudahnya = sudah pulih
+  line=$(tail -n 3000 "$newest" 2>/dev/null | grep -E 'whatsapp:default.*skipping restart, terminal-disconnect|WhatsApp Web connected\.' | tail -n 1)
+  [ -z "$line" ] && exit 0
+  printf '%s' "$line" | grep -q 'terminal-disconnect' || exit 0
+  ts=$(printf '%s' "$line" | sed -E 's/.*"time":"([0-9T:-]{19}).*/\1/')
+  ev=$(date -j -f "%Y-%m-%dT%H:%M:%S" "$ts" +%s 2>/dev/null || echo 0)
+  [ "$ev" -gt 0 ] && [ $((now - ev)) -le "$DEAD_WINDOW" ] || exit 0
+  # logout sungguhan (401) tidak bisa diperbaiki restart: butuh link ulang oleh manusia
+  if tail -n 3000 "$newest" | grep -q -E 'session logged out|status 401'; then
+    say "kanal WhatsApp mati karena logout/401 - restart tidak menolong, butuh: openclaw channels login --channel whatsapp"
+    exit 0
+  fi
+  reason="kanal WhatsApp mati (terminal-disconnect sejak $((now - ev))s lalu)"
+fi
 
 last=0
 [ -f "$LAST_RESTART" ] && last=$(cat "$LAST_RESTART" 2>/dev/null || echo 0)
 if [ $((now - last)) -lt "$MIN_BETWEEN" ]; then
-  say "log macet ${age}s tapi restart terakhir <${MIN_BETWEEN}s lalu - lewati"
+  say "${reason}, tapi restart terakhir <${MIN_BETWEEN}s lalu - lewati"
   exit 0
 fi
 
-say "log gateway tidak bergerak ${age}s (${newest}) - kickstart -k ${LABEL}"
+# batas per jam: cegah putaran restart tanpa akhir
+HIST="${STATE_DIR}/restart-history"
+touch "$HIST"
+recent=$(awk -v n="$now" -v w="$HOUR" 'n-$1<w' "$HIST" | wc -l | tr -d ' ')
+if [ "$recent" -ge "$MAX_PER_HOUR" ]; then
+  say "${reason}, tapi sudah ${recent} restart dalam sejam - berhenti, butuh manusia"
+  exit 0
+fi
+awk -v n="$now" -v w="$HOUR" 'n-$1<w' "$HIST" > "${HIST}.tmp" && mv "${HIST}.tmp" "$HIST"
+echo "$now" >> "$HIST"
+
+say "${reason} - kickstart -k ${LABEL}"
 echo "$now" > "$LAST_RESTART"
 launchctl kickstart -k "gui/$(id -u)/${LABEL}" >> "$OUT" 2>&1
 say "kickstart selesai (exit $?)"

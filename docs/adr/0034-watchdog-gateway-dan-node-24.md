@@ -24,6 +24,20 @@ cron penjaga kesehatan ikut mati karena berjalan di dalam gateway yang sama.
   OpenClaw mendukung `>=24.16 <25` atau `>=26.1`. Perintah `openclaw` di terminal tetap memakai
   `node` Homebrew (26.x), itu tidak masalah.
 
+## Tambahan 3 Des 2026: kanal mati padahal gateway hidup
+
+Beberapa jam sesudah watchdog dipasang bot diam lagi, dengan sebab lain: pukul 10:52 Mac masuk
+**Clamshell Sleep** (layar ditutup; `pmset sleep 0` tidak menahan ini), koneksi WhatsApp time out
+sesudah bangun, lalu health-monitor menulis `skipping restart, terminal-disconnect` tiap 5 menit
+selama hampir 11 jam tanpa pernah memulihkan. Log gateway tetap bergerak, jadi pemeriksaan "log
+macet" tidak melihatnya. Watchdog kini punya pemicu kedua: baris `terminal-disconnect` WhatsApp
+yang peristiwa terakhirnya (tanpa `WhatsApp Web connected.` sesudahnya) berumur ≤ 400 detik → restart.
+Pengaman tambahan: bila log memuat `session logged out` / `status 401` (butuh link ulang oleh
+manusia) watchdog tidak merestart, hanya menulis pesan; maksimal 3 restart per jam.
+
+Akar sebenarnya tidak diperbaiki skrip: selama layar tertutup Mac tidur dan bot tidak bisa menerima
+pesan. Watchdog hanya mempercepat pulih (maks ±7 menit sesudah Mac bangun).
+
 ## Yang belum terbukti
 
 Tidak ada issue Node atau OpenClaw yang cocok dengan deadlock ini, jadi dugaan "khusus Node 26"
