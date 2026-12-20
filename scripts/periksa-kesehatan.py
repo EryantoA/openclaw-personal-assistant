@@ -41,6 +41,7 @@ JEJAK = AKAR / "data" / "kesehatan-terakhir.json"
 CONFIG_SHEETS = AKAR / "data" / "sheets.json"          # ada = sinkron Google Sheets dipakai
 STATUS_SHEETS = AKAR / "data" / "sheets-status.json"   # ditulis scripts/sinkron-sheets.py
 OPENCLAW_JSON = Path.home() / ".openclaw" / "openclaw.json"
+TUJUAN_JSON = AKAR / "data" / "tujuan.json"            # ID Telegram pemilik, di luar git (ADR-0023)
 AUTH_DB = Path.home() / ".openclaw" / "agents" / "main" / "agent" / "openclaw-agent.sqlite"
 
 CRON_MANDEK_JAM = 3        # cron dianggap mandek kalau lewat jadwal sekian jam
@@ -49,6 +50,8 @@ SHEETS_MANDEK_JAM = 3      # sinkron Sheets tak pernah sukses sekian jam = perlu
 REDAM_JAM = 12             # jangan ulangi peringatan yang sama sebelum sekian jam
 KIRIM_COBA = 3             # kirim WA gagal acak ±23% (6–21 Sep 2026) walau channel "connected"
 KIRIM_JEDA = 60            # detik antar percobaan
+WA_TUNGGU = 30             # detik sebelum memastikan kanal WhatsApp benar-benar putus
+JUDUL_WA_MATI = "WhatsApp bot TERPUTUS"
 NAMA_SENDIRI = "penjaga_kesehatan"  # nama job cron penjaga ini sendiri
 
 
@@ -303,6 +306,33 @@ def periksa_akun():
              f"{rinci} {cek}")]
 
 
+def periksa_whatsapp():
+    """Kanal WhatsApp yang logout atau putus. Pada 17 Des 2026 sesinya dicabut dan bot diam tiga
+    hari tanpa kabar. Putus sesaat itu biasa (Mac baru bangun), jadi dipastikan dua kali; logout
+    tidak pulih sendiri, jadi langsung dilaporkan."""
+    for percobaan in range(2):
+        if percobaan:
+            time.sleep(WA_TUNGGU)
+        kode, keluaran, galat = jalankan(["openclaw", "channels", "status", "--json"])
+        try:
+            if kode != 0:
+                raise ValueError((galat or keluaran).strip()[:150] or f"kode keluar {kode}")
+            wa = json.loads(keluaran)["channels"].get("whatsapp")
+            if not wa or not wa.get("configured") or wa.get("enabled") is False:
+                return []  # kanal WhatsApp tidak dipakai
+            if wa.get("healthState") == "logged-out" or not wa.get("linked"):
+                return [("KRITIS", JUDUL_WA_MATI,
+                         "sesi logout, bot tidak menerima pesan. Tautkan ulang di Mac: "
+                         "openclaw channels login --channel whatsapp (scan QR dari HP bot)")]
+            if wa.get("connected"):
+                return []
+        except Exception as e:  # noqa: BLE001
+            return [("PERINGATAN", "Status WhatsApp tidak terbaca", str(e)[:200])]
+    return [("KRITIS", JUDUL_WA_MATI,
+             f"tidak tersambung: {wa.get('lastError') or wa.get('healthState') or 'tanpa keterangan'}. "
+             "Coba: openclaw gateway restart")]
+
+
 # ── Peredam ulangan ───────────────────────────────────────────────────────
 def sidik(masalah):
     inti = "|".join(f"{t}:{j}" for t, j, _ in sorted(masalah))
@@ -329,13 +359,25 @@ def catat(s):
 
 # ── Pengiriman ────────────────────────────────────────────────────────────
 def tujuan_baku():
-    """Nomor pemilik dari config — tidak ditulis keras di repo."""
+    """Telegram dari data/tujuan.json, WhatsApp dari config — tidak ditulis keras di repo.
+
+    Telegram lebih dulu: percobaan ulang WhatsApp bisa memakan menit, dan batas waktu cron tidak
+    boleh menghabiskan giliran satu-satunya kanal yang masih hidup.
+    """
+    tujuan = []
+    try:
+        ke = json.loads(TUJUAN_JSON.read_text(encoding="utf-8"))["telegram"]
+        if not isinstance(ke, str) or not ke.strip():
+            raise ValueError("ID harus teks tak kosong")
+        tujuan.append(("telegram", ke.strip()))
+    except Exception as e:  # noqa: BLE001
+        print(f"(tujuan telegram dilewati: {type(e).__name__}: {str(e)[:100]})", file=sys.stderr)
     try:
         d = json.loads(OPENCLAW_JSON.read_text(encoding="utf-8"))
-        n = d["channels"]["whatsapp"]["allowFrom"][0]
-        return [("whatsapp", n)]
+        tujuan.append(("whatsapp", d["channels"]["whatsapp"]["allowFrom"][0]))
     except Exception:  # noqa: BLE001
-        return []
+        print("(whatsapp tidak terbaca dari config OpenClaw, dilewati)", file=sys.stderr)
+    return tujuan
 
 
 def kirim(pesan, tujuan, kering=False):
@@ -396,7 +438,7 @@ def main():
         return 0
 
     masalah = (periksa_cron() + periksa_oauth() + periksa_bills() + periksa_sheets()
-                + periksa_akun())
+                + periksa_akun() + periksa_whatsapp())
 
     if not masalah:
         print(f"✅ Sehat — {datetime.now():%d %b %H:%M}. Cron jalan, OAuth berlaku, buku kas hidup.")
@@ -416,15 +458,20 @@ def main():
     if not tujuan:
         print("\n❌ Tidak ada tujuan pengiriman."); return 2
 
-    semua_ok = True
+    # WhatsApp yang mati tidak dicoba kalau ada kanal lain: pasti gagal, dan Gateway mengantrekan
+    # pesannya lalu mengirimnya basi saat tersambung lagi (terjadi 20 Des 2026).
+    if any(judul == JUDUL_WA_MATI for _, judul, _ in masalah):
+        tujuan = [t for t in tujuan if t[0] != "whatsapp"] or tujuan
+
+    ada_yang_sampai = False
     for kanal, ke, ok, ket in kirim(laporan, tujuan):
         print(f"\n{'✅ terkirim' if ok else '❌ GAGAL'} {kanal} -> {ke}" + (f": {ket}" if ket else ""))
-        semua_ok = semua_ok and ok
-    # Catat HANYA kalau sampai. Dulu dicatat juga saat gagal, sehingga peredam menahan
+        ada_yang_sampai = ada_yang_sampai or ok
+    # Catat HANYA kalau sampai (satu kanal cukup: penerimanya orang yang sama). Dulu dicatat juga saat gagal, sehingga peredam menahan
     # peringatan yang tidak pernah diterima siapa pun selama 12 jam.
-    if semua_ok:
+    if ada_yang_sampai:
         catat(s)
-    return 0 if semua_ok else 1
+    return 0 if ada_yang_sampai else 1
 
 
 if __name__ == "__main__":

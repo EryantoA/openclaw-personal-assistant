@@ -128,3 +128,19 @@ jaringan, atau proses. Risiko "skrip lain rusak ikut membungkam penjaga" dibatas
 ada di dalam `periksa_akun()` dan dibungkus, jadi kalau rusak hasilnya satu peringatan
 "Pemeriksaan Akun tidak bisa jalan", sementara pemeriksaan lain tetap jalan dan pesan tetap
 terkirim. `data/akun.json` tidak ada atau fitur Akun belum aktif = diam.
+
+**Koreksi 20 Desember 2026: penjaga bergantung pada WhatsApp, hal yang ia jaga.** Sesi
+WhatsApp dicabut 17 Des 15:53 dan bot diam tiga hari tanpa kabar. Status kanal tidak pernah
+diperiksa, dan peringatan lain hanya dikirim lewat WhatsApp yang sedang mati. Sekarang:
+
+- `periksa_whatsapp()` membaca `openclaw channels status --json`. Logout langsung dilaporkan;
+  putus biasa dipastikan ulang setelah 30 detik, karena Mac yang baru bangun butuh waktu
+  menyambung.
+- Peringatan juga dikirim ke Telegram (`data/tujuan.json`, [0023](0023-keuangan-terjangkau-dari-semua-kanal-hermes-hanya-relay-teks.md)),
+  lebih dulu daripada WhatsApp. Kalau WhatsApp diketahui mati, ia tidak dicoba: Gateway
+  mengantrekan pesan gagal dan mengirimnya basi setelah tersambung lagi.
+- Sampai di satu kanal sudah dianggap terkirim, karena penerimanya orang yang sama.
+
+Pembacaan `tujuan.json` ditulis ulang di sini, tidak dipinjam dari `pengirim.py`, dengan
+alasan yang sama seperti retry-nya. Batasnya: sesi yang "connected" tetapi tidak menerima
+pesan (2 Des 2026) tidak terdeteksi oleh pemeriksaan ini.
