@@ -208,9 +208,13 @@ yang salah:
 - OAuth sudah lewat masa berlaku — tandanya penyegaran otomatis berhenti jalan. Tidak ada
   peringatan dini di sini: token akses cuma hidup hitungan jam lalu disegarkan sendiri,
   jadi ambang "hampir habis" dalam satuan hari akan menyala pada setiap pemeriksaan sehat
+- kanal WhatsApp logout atau terputus, lengkap dengan perintah menautkannya ulang
 - `bills.csv` tidak bertambah ≥ 3 hari — gejala jalur WhatsApp mati, bukan sekadar sepi
 - Akun tidak konsisten (`akun.py --cek` gagal) — mis. transaksi sebelum cutover dihapus atau
   diubah sehingga Saldo Bersama per cutover bergeser. Diam kalau fitur Akun belum aktif
+
+Peringatan dikirim ke WhatsApp, dan juga ke Telegram kalau `data/tujuan.json` berisi ID-nya
+(contoh: `data/tujuan.json.example`). Tanpa Telegram, WhatsApp yang mati tidak bisa dikabarkan.
 
 Peringatan yang isinya sama tidak diulang sebelum 12 jam, supaya tidak jadi gangguan yang
 lama-lama diabaikan.

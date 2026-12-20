@@ -1,4 +1,4 @@
-"""Tes sinyal Sheets dan Akun di scripts/periksa-kesehatan.py — dihitung dari berkas status, tanpa model (ADR-0011).
+"""Tes sinyal Sheets, Akun, WhatsApp, dan pengiriman di scripts/periksa-kesehatan.py — tanpa model (ADR-0011).
 
     python3 -m unittest tests/test_periksa_kesehatan.py
 """
@@ -226,6 +226,127 @@ class SinyalAkun(unittest.TestCase):
         self.tulis_akun()
         with mock.patch.object(pk, "jalankan", side_effect=AssertionError("tidak boleh memanggil proses")):
             self.assertEqual(pk.periksa_akun(), [])
+
+
+class SinyalWhatsApp(unittest.TestCase):
+    """Logout 17 Des 2026 tak terlapor 3 hari: status kanal tidak pernah diperiksa."""
+
+    def setUp(self):
+        p = mock.patch.object(pk.time, "sleep")
+        self.tidur = p.start()
+        self.addCleanup(p.stop)
+
+    def periksa(self, *status):
+        jawab = [(0, json.dumps({"channels": {"whatsapp": s} if s else {}}), "") for s in status]
+        with mock.patch.object(pk, "jalankan", side_effect=jawab):
+            return pk.periksa_whatsapp()
+
+    SEHAT = {"configured": True, "linked": True, "connected": True, "healthState": "healthy"}
+    PUTUS = {**SEHAT, "connected": False, "healthState": "stopped", "lastError": "Connection Failure"}
+
+    def test_tersambung_diam(self):
+        self.assertEqual(self.periksa(self.SEHAT), [])
+
+    def test_kanal_tidak_dipakai_diam(self):
+        self.assertEqual(self.periksa(None), [])
+        self.assertEqual(self.periksa({**self.PUTUS, "enabled": False}), [])
+
+    def test_logout_kritis_dengan_perintah_tautkan_ulang_tanpa_menunggu(self):
+        for status in ({**self.PUTUS, "healthState": "logged-out"}, {**self.PUTUS, "linked": False}):
+            with self.subTest(status=status):
+                [(tingkat, judul, rinci)] = self.periksa(status)
+                self.assertEqual((tingkat, judul), ("KRITIS", pk.JUDUL_WA_MATI))
+                self.assertIn("openclaw channels login --channel whatsapp", rinci)
+        self.tidur.assert_not_called()
+
+    def test_putus_sesaat_yang_pulih_tidak_mengusik(self):
+        self.assertEqual(self.periksa(self.PUTUS, self.SEHAT), [])
+
+    def test_putus_yang_menetap_kritis_dengan_sebabnya(self):
+        [(tingkat, judul, rinci)] = self.periksa(self.PUTUS, self.PUTUS)
+
+        self.assertEqual((tingkat, judul), ("KRITIS", pk.JUDUL_WA_MATI))
+        self.assertIn("Connection Failure", rinci)
+
+    def test_status_tak_terbaca_diperingatkan_bukan_dianggap_sehat(self):
+        for jawab in ((1, "", "gateway mati"), (0, "bukan json", ""), (0, "[]", "")):
+            with self.subTest(jawab=jawab), mock.patch.object(pk, "jalankan", return_value=jawab):
+                [(tingkat, _, _)] = pk.periksa_whatsapp()
+                self.assertEqual(tingkat, "PERINGATAN")
+
+
+class TujuanPeringatan(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        d = Path(self._tmp.name)
+        self.config, self.tujuan = d / "openclaw.json", d / "tujuan.json"
+        self.config.write_text(json.dumps({"channels": {"whatsapp": {"allowFrom": ["+62000"]}}}))
+        for nama, nilai in (("OPENCLAW_JSON", self.config), ("TUJUAN_JSON", self.tujuan)):
+            p = mock.patch.object(pk, nama, nilai)
+            p.start()
+            self.addCleanup(p.stop)
+
+    def test_telegram_didahulukan_supaya_whatsapp_yang_macet_tidak_menahannya(self):
+        self.tujuan.write_text('{"telegram": "123", "discord": "456"}')
+
+        self.assertEqual(pk.tujuan_baku(), [("telegram", "123"), ("whatsapp", "+62000")])
+
+    def test_tujuan_json_tidak_ada_atau_rusak_tetap_ke_whatsapp(self):
+        self.assertEqual(pk.tujuan_baku(), [("whatsapp", "+62000")])
+        for isi in ("{rusak", "[]", '{"telegram": ""}', '{"telegram": 5}'):
+            with self.subTest(isi=isi):
+                self.tujuan.write_text(isi)
+                self.assertEqual(pk.tujuan_baku(), [("whatsapp", "+62000")])
+
+    def test_config_openclaw_tak_terbaca_tetap_ke_telegram(self):
+        self.config.unlink()
+        self.tujuan.write_text('{"telegram": "123"}')
+
+        self.assertEqual(pk.tujuan_baku(), [("telegram", "123")])
+
+
+class Pengiriman(unittest.TestCase):
+    """main() --kirim dengan semua pemeriksaan dan pengirim dipalsukan."""
+
+    WA, TG = ("whatsapp", "+62000"), ("telegram", "123")
+    WA_MATI = ("KRITIS", "WhatsApp bot TERPUTUS", "logout")
+    LAIN = ("KRITIS", "Cron 'x' GAGAL", "")
+
+    def jalankan_main(self, masalah, tujuan, gagal=()):
+        terkirim = []
+
+        def kirim(pesan, ke, kering=False):
+            terkirim.extend(k for k, _ in ke)
+            return [(k, t, k not in gagal, "") for k, t in ke]
+
+        ganti = {f"periksa_{n}": mock.Mock(return_value=[]) for n in
+                 ("cron", "oauth", "bills", "sheets", "akun")}
+        ganti.update(periksa_whatsapp=mock.Mock(return_value=masalah), kirim=kirim,
+                     tujuan_baku=lambda: tujuan, boleh_kirim=lambda s, paksa: True, catat=mock.Mock())
+        with mock.patch.multiple(pk, **ganti), mock.patch("sys.argv", ["x", "--kirim"]), \
+                mock.patch("builtins.print"):
+            kode = pk.main()
+            return kode, terkirim, pk.catat.called
+
+    def test_whatsapp_mati_hanya_dikirim_ke_telegram(self):
+        self.assertEqual(self.jalankan_main([self.WA_MATI], [self.TG, self.WA]), (0, ["telegram"], True))
+
+    def test_whatsapp_mati_tanpa_tujuan_lain_tetap_dicoba(self):
+        self.assertEqual(self.jalankan_main([self.WA_MATI], [self.WA], gagal=("whatsapp",)),
+                         (1, ["whatsapp"], False))
+
+    def test_masalah_lain_dikirim_ke_keduanya(self):
+        self.assertEqual(self.jalankan_main([self.LAIN], [self.TG, self.WA]),
+                         (0, ["telegram", "whatsapp"], True))
+
+    def test_sampai_di_satu_kanal_sudah_dianggap_dikabari(self):
+        self.assertEqual(self.jalankan_main([self.LAIN], [self.TG, self.WA], gagal=("telegram",))[::2],
+                         (0, True))
+
+    def test_gagal_di_semua_kanal_tidak_dicatat(self):
+        self.assertEqual(self.jalankan_main([self.LAIN], [self.TG, self.WA],
+                                            gagal=("telegram", "whatsapp"))[::2], (1, False))
 
 
 if __name__ == "__main__":
