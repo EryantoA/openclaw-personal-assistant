@@ -37,6 +37,12 @@ class KontrakPratinjau(unittest.TestCase):
         self.assertIn("baris PERTAMA balasan", AGENTS)
         self.assertIn("scripts/resi.py --fingerprint", AGENTS)  # struk tanpa nomor tetap terdeteksi dobel
 
+    def test_akun_selalu_di_pratinjau(self):
+        # ADR-0035: "hanya bila perlu ditanyakan" membuat baris Akun hilang dari semua Pratinjau
+        self.assertIn("\nAkun: <akun dari keluaran>\n", AGENTS)
+        self.assertNotIn("hanya bila perlu ditanyakan", AGENTS)
+        self.assertEqual(AGENTS.count('"akun": "<nama Akun>"'), 2)  # contoh utama + Relay
+
     def test_tidak_ada_lagi_aturan_langsung_catat(self):
         self.assertNotIn("jangan tanya konfirmasi dulu", AGENTS)
         self.assertNotIn("kecuali Bukti Transfer", AGENTS)

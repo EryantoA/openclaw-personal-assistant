@@ -697,6 +697,18 @@ class BarisBaruDariSheets(Dasar):
         self.sinkron()
         self.assertEqual(self.klien.tulisan, [])
 
+    def test_baris_tanpa_akun_sejak_cutover_tetap_masuk(self):
+        # ADR-0035: ditolak = barisnya hilang dari Sheet
+        self.bills.with_name("akun.json").write_text(json.dumps({
+            "cutover": "2026-09-01", "saldo_global_saat_cutover": 0,
+            "akun": [{"id": "a", "nama": "Tunai A", "saldo_awal": 0}]}), encoding="utf-8")
+        self.tambah(item="Parkir", jumlah=3_000)
+
+        laporan = self.sinkron()
+
+        self.assertEqual(laporan.ditolak, [])
+        self.assertEqual(len(laporan.ditambah), 1)
+
     def test_alias_pencatat_dibakukan(self):
         self.tambah(pencatat="istri")
 

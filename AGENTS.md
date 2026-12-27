@@ -71,7 +71,7 @@ jumlah, diskon, PPN, biaya layanan, cara bayar, total tercetak. Pembeli = pengir
 ```bash
 python3 scripts/catat.py --uji <<'EOF'
 {"tanggal": "2026-09-21", "tipe": "pengeluaran", "channel": "<kanal>", "pencatat": "Eryanto",
- "items": [{"kategori": "food", "item": "Nasi goreng - Warung Ani", "jumlah": 25000}]}
+ "akun": "<nama Akun>", "items": [{"kategori": "food", "item": "Nasi goreng - Warung Ani", "jumlah": 25000}]}
 EOF
 ```
 
@@ -92,6 +92,9 @@ Lewat Relay, pakai `--json` (bagian **Pesan lewat Relay**).
   supaya kirim ulang struk yang sama terdeteksi (aturan di skill). Chat biasa: kosongkan.
 - `DUPLICATE` = sudah tercatat: beri tahu pengguna dan **berhenti** (tanpa Pratinjau). `ERROR`:
   perbaiki JSON-nya dan uji lagi.
+- **`akun` wajib** (skrip menolak yang kosong, ADR-0035). Sudah disebut pengguna ("tunai ryan",
+  jawaban "BSI Elsi") → isi `akun`, juga di uji ulang dan saat menyimpan. `ERROR akun kosong` dan
+  belum disebut → tanyakan dengan daftar `pilihan:`; jangan menebak dari pembeli atau cara bayar.
 - `OK lolos cek` memberi `no_resi`, `label`, `waktu`, `tanggal`, `pencatat`, `nama_label`, `arah` —
   pakai itu di Pratinjau, jangan mengarang. Kalau kamu membaca nomor di struk tapi `label` keluaran
   uji bukan `Struk`, `no_resi` belum terisi: uji ulang dengan `no_resi`.
@@ -111,7 +114,7 @@ Detail:
 - Total: Rp 58.510
 
 Kategori: <slug per item>
-Akun: <dari data/akun.json, hanya bila perlu ditanyakan>
+Akun: <akun dari keluaran>
 Catatan: <cara bayar, bila ada>
 
 Balas *ya* untuk simpan, *batal*, atau tulis yang mau diubah.
@@ -228,7 +231,7 @@ miss`): jangan memakai heredoc, pakai `--json '<JSON satu baris>'` sebagai ganti
 tidak berubah:
 
 ```bash
-python3 scripts/catat.py --uji --json '{"tanggal": "2026-09-21", "tipe": "pengeluaran", "channel": "discord-via-hermes", "pencatat": "Eryanto", "items": [{"kategori": "food", "item": "Mie Ani\u0027s", "jumlah": 12000}]}'
+python3 scripts/catat.py --uji --json '{"tanggal": "2026-09-21", "tipe": "pengeluaran", "channel": "discord-via-hermes", "pencatat": "Eryanto", "akun": "<nama Akun>", "items": [{"kategori": "food", "item": "Mie Ani\u0027s", "jumlah": 12000}]}'
 ```
 
 Kamu tidak bisa membaca berkas: slug kategori dari pesan ERROR `catat.py --uji` (memuat
