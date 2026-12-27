@@ -19,7 +19,8 @@ ganti stdin; apostrof di dalam JSON ditulis \\u0027:
 
   Wajib : tanggal, tipe, channel, pencatat, items[].kategori, items[].item, items[].jumlah
   Opsional: waktu (default jam sekarang), no_resi (default resi.py --gen), catatan (per
-            transaksi, bisa ditimpa per item), akun, akun_tujuan (hanya tipe=transfer)
+            transaksi, bisa ditimpa per item), akun_tujuan (hanya tipe=transfer)
+  akun  : wajib untuk tanggal sejak cutover bila fitur Akun aktif (ADR-0035)
   Transfer: tipe=transfer + kategori=transfer + akun + akun_tujuan wajib.
 
 Opsi:
@@ -49,7 +50,7 @@ import buku_kas  # noqa: E402
 import duplikat  # noqa: E402
 import rekonsiliasi as rekon  # noqa: E402
 import resi  # noqa: E402
-from validasi import Tolak, cek_baris, kategori_sah, kunci_berkas  # noqa: E402
+from validasi import Tolak, cek_akun_terisi, cek_baris, kategori_sah, kunci_berkas  # noqa: E402
 
 KUNCI_TX = {"tanggal", "tipe", "channel", "pencatat", "items", "waktu", "no_resi", "catatan",
             "akun", "akun_tujuan"}
@@ -58,6 +59,7 @@ KUNCI_ITEM = {"kategori", "item", "jumlah", "catatan"}
 CONTOH = (
     'Contoh masukan yang benar:\n'
     '{"tanggal": "2026-09-21", "tipe": "pengeluaran", "channel": "whatsapp", "pencatat": "Eryanto",\n'
+    ' "akun": "<nama dari data/akun.json>",\n'
     ' "items": [{"kategori": "food", "item": "Nasi goreng - Warung Ani", "jumlah": 25000}]}'
 )
 # Model yang menerima ERROR lalu tetap membalas "sudah dicatat" pernah terjadi (21 Sep 2026,
@@ -96,8 +98,10 @@ def susun_baris(tx: dict, sekarang: datetime) -> list[dict]:
 
 
 def catat(tx: dict, paksa: bool = False, uji: bool = False, sekarang: datetime | None = None,
-          rekonsiliasi: bool = False) -> tuple[int, str]:
-    """`rekonsiliasi`: hanya untuk scripts/rekonsiliasi.py tutup — satu-satunya jalan yang boleh
+          rekonsiliasi: bool = False, akun_wajib: bool = True) -> tuple[int, str]:
+    """`akun_wajib=False`: hanya untuk sheets_sync.py — baris Sheets yang ditolak hilang dari
+    Sheet, terlalu mahal untuk Akun yang masih bisa dilengkapi (ADR-0035).
+    `rekonsiliasi`: hanya untuk scripts/rekonsiliasi.py tutup — satu-satunya jalan yang boleh
     memakai kategori Selisih Rekonsiliasi (ADR-0027)."""
     try:
         baris = susun_baris(tx, sekarang or datetime.now())
@@ -122,6 +126,11 @@ def catat(tx: dict, paksa: bool = False, uji: bool = False, sekarang: datetime |
         pesan = duplikat.cek(baris, ada, paksa)
         if pesan:
             return 1, pesan
+        if akun_wajib:  # sesudah cek duplikat: transaksi yang sudah tercatat tidak perlu ditanya Akunnya
+            try:
+                cek_akun_terisi(baris[0])
+            except Tolak as e:
+                return 2, f"ERROR {e}"
         awas = rekon.peringatan_dari_berkas(path, [], baris)
         if uji:
             return 0, "\n".join([f"OK lolos cek (tidak ditulis): no_resi {baris[0]['no_resi']} "
@@ -150,8 +159,10 @@ def catat(tx: dict, paksa: bool = False, uji: bool = False, sekarang: datetime |
 
 
 def _arah(b: dict) -> str:
-    """Ekor keluaran OK: label baris nama dan arah uang, untuk Pratinjau dan balasan (ADR-0019)."""
-    return f" | nama_label {resi.label_nama(b)} | arah {resi.arah_tampil(b)}"
+    """Ekor keluaran OK: label baris nama, arah uang (ADR-0019), dan Akun (ADR-0035) untuk
+    Pratinjau dan balasan. Akun transfer sudah ada di arahnya."""
+    akun = f" | akun {b['akun']}" if b["akun"] and b["tipe"] != "transfer" else ""
+    return f" | nama_label {resi.label_nama(b)} | arah {resi.arah_tampil(b)}{akun}"
 
 
 def main(argv=None) -> int:

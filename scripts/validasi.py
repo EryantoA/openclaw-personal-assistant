@@ -16,6 +16,7 @@ from datetime import date
 from pathlib import Path
 
 import resi
+from akun import aktif
 
 TIPE = {"pengeluaran", "pemasukan", "transfer"}
 
@@ -35,12 +36,28 @@ def _kunci_akun(s: str) -> str:
     return re.sub(r"\s+", " ", s.strip().lower())
 
 
-def peta_akun() -> dict | None:
-    """Nama/id Akun (huruf kecil) -> nama baku dari akun.json di samping bills.csv (seperti
-    rekonsiliasi.py). None bila berkas tidak ada."""
+def _muat_akun() -> dict | None:
+    """akun.json di samping bills.csv (seperti rekonsiliasi.py). None bila berkas tidak ada."""
     try:
-        cfg = json.loads(Path(resi.BILLS_CSV).with_name("akun.json").read_text(encoding="utf-8"))
+        return json.loads(Path(resi.BILLS_CSV).with_name("akun.json").read_text(encoding="utf-8"))
     except FileNotFoundError:
+        return None
+
+
+def cek_akun_terisi(b: dict) -> None:
+    """Tolak baris baru tanpa Akun sejak cutover, selama fitur Akun aktif (ADR-0035)."""
+    cfg = _muat_akun()
+    if b["akun"] or cfg is None or not aktif(cfg) or b["tanggal"] < cfg["cutover"]:
+        return
+    pilihan = ", ".join(sorted(a["nama"] for a in cfg["akun"]))
+    raise Tolak("akun kosong — kalau pengguna sudah menyebutnya, isi `akun`; kalau belum, TANYAKAN "
+                f"Akun yang mana, jangan menebak (pilihan: {pilihan})")
+
+
+def peta_akun() -> dict | None:
+    """Nama/id Akun (huruf kecil) -> nama baku dari akun.json. None bila berkas tidak ada."""
+    cfg = _muat_akun()
+    if cfg is None:
         return None
     peta = {}
     for a in cfg.get("akun", []):

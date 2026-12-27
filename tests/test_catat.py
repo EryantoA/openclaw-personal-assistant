@@ -194,9 +194,49 @@ class Catat(unittest.TestCase):
             self.assertIn("Bank B, Tunai A", pesan)
         self.assertEqual(len(self.baris()), 2)
 
-    def test_akun_kosong_tetap_boleh(self):
+    def test_akun_kosong_boleh_selama_fitur_belum_aktif(self):
         self.tulis_akun()
-        self.assertEqual(ct.catat(tx(), sekarang=JAM)[0], 0)
+        self.assertEqual(ct.catat(tx(tanggal="2026-11-10"), sekarang=JAM)[0], 0)
+
+    def aktifkan_akun(self):
+        self.akun.write_text(json.dumps({
+            "cutover": "2026-11-09", "saldo_global_saat_cutover": 300, "akun": [
+                {"id": "tunai_a", "nama": "Tunai A", "saldo_awal": 100},
+                {"id": "bank_b", "nama": "Bank B", "saldo_awal": 200}]}), encoding="utf-8")
+
+    def test_akun_kosong_ditolak_sejak_cutover_dengan_pilihan(self):
+        # ADR-0035: 148 baris tersimpan tanpa Akun karena skrip menerimanya diam-diam
+        self.aktifkan_akun()
+        for tanggal in ("2026-11-09", "2026-12-27"):
+            for tipe in ("pengeluaran", "pemasukan"):
+                for uji in (True, False):
+                    kode, pesan = ct.catat(tx(tanggal=tanggal, tipe=tipe), uji=uji, sekarang=JAM)
+                    self.assertEqual(kode, 2, pesan)
+                    self.assertIn("akun kosong", pesan)
+                    self.assertIn("Bank B, Tunai A", pesan)
+        self.assertEqual(len(self.baris()), 2)
+
+    def test_akun_kosong_sebelum_cutover_tetap_boleh(self):
+        self.aktifkan_akun()
+        self.assertEqual(ct.catat(tx(tanggal="2026-11-08"), sekarang=JAM)[0], 0)
+
+    def test_duplikat_dilaporkan_sebelum_menanyakan_akun(self):
+        self.aktifkan_akun()
+        t = tx(tanggal="2026-12-27", no_resi="STRUK-9", akun="Tunai A")
+        self.assertEqual(ct.catat(t, sekarang=JAM)[0], 0)
+        self.assertEqual(ct.catat(dict(t, akun=""), uji=True, sekarang=JAM)[0], 1)
+
+    def test_akun_baku_ikut_di_keluaran_uji_dan_simpan(self):
+        self.aktifkan_akun()
+        for uji in (True, False):
+            kode, pesan = ct.catat(tx(tanggal="2026-12-27", akun="bank_b"), uji=uji, sekarang=JAM)
+            self.assertEqual(kode, 0, pesan)
+            self.assertTrue(pesan.splitlines()[0].endswith("| akun Bank B"), pesan)
+        self.assertEqual(self.baris()[-1][8], "Bank B")
+
+    def test_akun_wajib_bisa_dilepas_untuk_baris_dari_sheets(self):
+        self.aktifkan_akun()
+        self.assertEqual(ct.catat(tx(tanggal="2026-12-27"), sekarang=JAM, akun_wajib=False)[0], 0)
 
     def test_mengikuti_akhir_baris_crlf_file(self):
         self.csv.write_bytes(f"{HEADER}\r\n{LAMA}\r\n".encode())

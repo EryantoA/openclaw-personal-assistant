@@ -271,7 +271,7 @@ def _buat_transaksi(bills_path: Path, no_resi: str, baris: list, kunci: str, uji
         tx["no_resi"] = pakai
         if not uji and not pernah:
             jurnal.simpan(kunci, pakai)
-    kode, pesan = catat.catat(tx, uji=uji)
+    kode, pesan = catat.catat(tx, uji=uji, akun_wajib=False)
     if kode == 1 and pernah and any(r.get("no_resi") == pakai for r in buku_kas.muat(bills_path)):
         kode = 0  # sudah dibuat oleh sinkron sebelumnya yang gagal sebelum sempat menulis Sheet
     if kode != 0:

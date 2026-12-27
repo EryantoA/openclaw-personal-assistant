@@ -38,7 +38,7 @@ Kalau pengguna minta mengaktifkan akun, tuntun begini:
    ke salah satu akun supaya angkanya "pas".
 4. Tambahkan `"akun"` ke `duplicate_check.match_fields` di `data/budget.json`
    (keterangannya sudah ada di file itu). **Baru pada langkah ini**, tidak sebelumnya.
-5. Sejak saat itu, setiap transaksi baru **wajib** menyebut akun. Kalau pengguna tidak
+5. Sejak saat itu, setiap transaksi baru **wajib** menyebut akun; `catat.py` menolak yang kosong (ADR-0035). Kalau pengguna tidak
    menyebutkannya, tanyakan — jangan menebak.
 
 ## Mencatat transfer

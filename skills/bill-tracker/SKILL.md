@@ -145,8 +145,8 @@ menjalankan cek duplikat dua lapis, memvalidasi kategori/tipe/jumlah, lalu menul
 | `ERROR ...` (2) | Masukan salah, **tidak** dicatat | Perbaiki JSON lalu uji lagi; kalau datanya kurang, tanya pengguna |
 
 Field JSON: `tanggal` (YYYY-MM-DD), `tipe`, `channel`, `pencatat`, `items` (daftar
-`{kategori, item, jumlah}`, `catatan` per item opsional) wajib; `waktu`, `no_resi`, `catatan`,
-`akun`, `akun_tujuan` opsional. `jumlah` boleh angka atau teks rupiah (`"Rp 12.000"`).
+`{kategori, item, jumlah}`, `catatan` per item opsional) wajib; `akun` wajib sejak
+cutover (ADR-0035); `waktu`, `no_resi`, `catatan`, `akun_tujuan` opsional. `jumlah` boleh angka atau teks rupiah (`"Rp 12.000"`).
 
 Skrip ini hanya **menambah**. Mencari, mengubah, atau menghapus baris yang sudah ada lewat
 `scripts/buku.py` (AGENTS.md, ADR-0018).
@@ -342,5 +342,5 @@ Fitur yang jarang dipakai ada di `{baseDir}/references/`. Saat pengguna meminta 
 8. **Baca budget.json** di awal setiap sesi untuk memuat kategori custom
 9. **Jangan pernah hapus data massal** — hapus hanya lewat `buku.py hapus` untuk tepat satu Transaksi atau satu Item setelah Pratinjau, bukan reset semua
 10. **Transfer bukan belanja** — `tipe=transfer` tidak pernah masuk Total Pemasukan, Total Pengeluaran, Arus Kas Bulanan, Saldo Bersama, maupun budget. Kalau Saldo Bersama berubah setelah mencatat transfer, itu bug — hentikan dan laporkan
-11. **Jangan tebak akun** — baris sebelum tanggal cutover memang berkolom `akun` kosong dan itu benar. Sesudah cutover, kalau pengguna tidak menyebut akunnya, **tanyakan**. Saldo Akun selalu disajikan dengan menyebut batas cutover-nya (ADR-0010)
+11. **Jangan tebak akun** — baris sebelum tanggal cutover memang berkolom `akun` kosong dan itu benar. Sesudah cutover `catat.py` menolak akun kosong; kalau pengguna tidak menyebutnya, **tanyakan**. Saldo Akun selalu disajikan dengan menyebut batas cutover-nya (ADR-0010)
 12. **Pembayaran tagihan ditautkan** — mencatat pembayaran atas tagihan di `data/kewajiban.json` berarti `lunas_resi` entri itu diisi `no_resi` baris barunya, kalau tidak pengingatnya terus berbunyi. Baca `{baseDir}/references/kewajiban-perkiraan.md` sebelum menautkan
